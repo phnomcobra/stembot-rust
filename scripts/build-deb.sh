@@ -2,7 +2,7 @@
 set -e
 
 PACKAGE_NAME="stembot-rust"
-VERSION="3.0.2"
+VERSION="3.1.0"
 ARCH="amd64"
 DEB_NAME="${PACKAGE_NAME}_${VERSION}_${ARCH}.deb"
 DIST_DIR="$(dirname "$0")/../dist"

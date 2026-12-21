@@ -7,6 +7,7 @@ pub mod executor;
 pub mod logger;
 pub mod messaging;
 pub mod models;
+pub mod nonce;
 pub mod peering;
 pub mod processor;
 pub mod ticketing;

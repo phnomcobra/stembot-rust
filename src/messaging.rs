@@ -118,6 +118,18 @@ pub fn filter_network_messages(
         }
     }
 
+    // Apply max message size filter if provided in the request. For any message
+    // exceeding the max size, drop it and respond with an error if it's a ticket
+    // request. The max message size is specified in bytes.
+    if let Some(max_message_size) = request.max_message_size {
+        log::debug!("Applying max message size filter: {}", max_message_size);
+        let (allowed, error_tickets) = apply_max_message_size(messages, max_message_size);
+        messages = allowed;
+        for ticket in error_tickets {
+            push_network_message(ticket)?;
+        }
+    }
+
     Ok(messages)
 }
 
@@ -227,6 +239,44 @@ fn apply_control_whitelist(
             }
             _ => allowed.push(msg),
         }
+    }
+    (allowed, errors)
+}
+
+/// Filter messages by maximum serialized size in bytes.
+///
+/// Messages whose serialized JSON exceeds `max_message_size` bytes are
+/// dropped; any dropped `TicketRequest` generates a `TicketResponse` error
+/// that must be re-queued.
+///
+/// Returns `(allowed, error_responses)`.
+fn apply_max_message_size(
+    messages: Vec<NetworkMessage>,
+    max_message_size: u64,
+) -> (Vec<NetworkMessage>, Vec<NetworkMessage>) {
+    let mut allowed = Vec::new();
+    let mut errors = Vec::new();
+    for msg in messages {
+        let msg_size = serde_json::to_vec(&msg)
+            .map(|bytes| bytes.len() as u64)
+            .unwrap_or(0);
+        if msg_size > max_message_size {
+            log::debug!("Dropping message exceeding max size: {}", msg_size);
+            if let NetworkMessage::TicketRequest(ref ticket) = msg {
+                let mut err = ticket.clone();
+                let old_src = err.src.clone();
+                let old_dest = err.dest.clone().unwrap_or_default();
+                err.src = old_dest;
+                err.dest = Some(old_src);
+                err.error = Some(format!(
+                    "Message of size {} bytes exceeds max size of {} bytes.",
+                    msg_size, max_message_size
+                ));
+                errors.push(NetworkMessage::TicketResponse(err));
+            }
+            continue;
+        }
+        allowed.push(msg);
     }
     (allowed, errors)
 }
@@ -477,16 +527,64 @@ mod tests {
         assert_eq!(errors.len(), 0);
     }
 
+    // ── apply_max_message_size ────────────────────────────────────────────────
+
+    fn byte_size(msg: &NetworkMessage) -> u64 {
+        serde_json::to_vec(msg).unwrap().len() as u64
+    }
+
+    #[test]
+    fn test_max_message_size_message_at_or_under_limit_is_kept() {
+        let ping = make_ping("origin", "local");
+        let max_size = byte_size(&ping);
+
+        let (allowed, errors) = apply_max_message_size(vec![ping], max_size);
+
+        assert_eq!(allowed.len(), 1);
+        assert_eq!(errors.len(), 0);
+    }
+
+    #[test]
+    fn test_max_message_size_oversized_non_ticket_dropped_silently() {
+        let ping = make_ping("origin", "local");
+        let max_size = byte_size(&ping) - 1;
+
+        let (allowed, errors) = apply_max_message_size(vec![ping], max_size);
+
+        assert_eq!(allowed.len(), 0);
+        assert_eq!(errors.len(), 0);
+    }
+
+    #[test]
+    fn test_max_message_size_oversized_ticket_request_enqueues_error() {
+        let ticket = make_sync_process_ticket("origin", "local");
+        let max_size = byte_size(&ticket) - 1;
+
+        let (allowed, errors) = apply_max_message_size(vec![ticket], max_size);
+
+        assert_eq!(allowed.len(), 0);
+        assert_eq!(errors.len(), 1);
+
+        if let NetworkMessage::TicketResponse(err) = &errors[0] {
+            assert_eq!(err.src, "local");
+            assert_eq!(err.dest.as_deref(), Some("origin"));
+            assert!(err.error.as_deref().unwrap().contains("exceeds max size"));
+        } else {
+            panic!("expected TicketResponse");
+        }
+    }
+
     // ── pull_filtered_network_messages ────────────────────────────────────────
 
     #[test]
     fn test_pull_filtered_network_messages_network_whitelist_enqueues_error() {
+        let origin = "pfnm-network-whitelist-origin";
         let dest = "pfnm-network-whitelist-dest";
-        push_network_message(make_ping("origin", dest)).unwrap();
-        push_network_message(make_sync_process_ticket("origin", dest)).unwrap();
+        push_network_message(make_ping(origin, dest)).unwrap();
+        push_network_message(make_sync_process_ticket(origin, dest)).unwrap();
 
         let request = NetworkMessagesRequest {
-            src: "origin".into(),
+            src: origin.into(),
             isrc: Some(dest.into()),
             network_whitelist: Some(vec!["ping".to_string()]),
             ..Default::default()
@@ -496,11 +594,11 @@ mod tests {
         assert_eq!(messages.len(), 1);
         assert!(matches!(messages[0], NetworkMessage::Ping(_)));
 
-        let pending = open_messages().unwrap().pop(&[("dest", "origin")]).unwrap();
+        let pending = open_messages().unwrap().pop(&[("dest", origin)]).unwrap();
         assert_eq!(pending.len(), 1);
         if let NetworkMessage::TicketResponse(err) = &pending[0].object {
             assert_eq!(err.src, dest);
-            assert_eq!(err.dest.as_deref(), Some("origin"));
+            assert_eq!(err.dest.as_deref(), Some(origin));
             assert!(err
                 .error
                 .as_deref()
@@ -513,11 +611,12 @@ mod tests {
 
     #[test]
     fn test_pull_filtered_network_messages_control_whitelist_enqueues_error() {
+        let origin = "pfnm-control-whitelist-origin";
         let dest = "pfnm-control-whitelist-dest";
-        push_network_message(make_sync_process_ticket("origin", dest)).unwrap();
+        push_network_message(make_sync_process_ticket(origin, dest)).unwrap();
 
         let request = NetworkMessagesRequest {
-            src: "origin".into(),
+            src: origin.into(),
             isrc: Some(dest.into()),
             control_whitelist: Some(vec!["get_peers".to_string()]),
             ..Default::default()
@@ -526,16 +625,45 @@ mod tests {
         let messages = pull_filtered_network_messages(&request).unwrap();
         assert!(messages.is_empty());
 
-        let pending = open_messages().unwrap().pop(&[("dest", "origin")]).unwrap();
+        let pending = open_messages().unwrap().pop(&[("dest", origin)]).unwrap();
         assert_eq!(pending.len(), 1);
         if let NetworkMessage::TicketResponse(err) = &pending[0].object {
             assert_eq!(err.src, dest);
-            assert_eq!(err.dest.as_deref(), Some("origin"));
+            assert_eq!(err.dest.as_deref(), Some(origin));
             assert!(err
                 .error
                 .as_deref()
                 .unwrap()
                 .contains("not allowed by whitelist"));
+        } else {
+            panic!("expected TicketResponse");
+        }
+    }
+
+    #[test]
+    fn test_pull_filtered_network_messages_max_message_size_enqueues_error() {
+        let origin = "pfnm-max-size-origin";
+        let dest = "pfnm-max-size-dest";
+        let ticket = make_sync_process_ticket(origin, dest);
+        let max_size = byte_size(&ticket) - 1;
+        push_network_message(ticket).unwrap();
+
+        let request = NetworkMessagesRequest {
+            src: origin.into(),
+            isrc: Some(dest.into()),
+            max_message_size: Some(max_size),
+            ..Default::default()
+        };
+
+        let messages = pull_filtered_network_messages(&request).unwrap();
+        assert!(messages.is_empty());
+
+        let pending = open_messages().unwrap().pop(&[("dest", origin)]).unwrap();
+        assert_eq!(pending.len(), 1);
+        if let NetworkMessage::TicketResponse(err) = &pending[0].object {
+            assert_eq!(err.src, dest);
+            assert_eq!(err.dest.as_deref(), Some(origin));
+            assert!(err.error.as_deref().unwrap().contains("exceeds max size"));
         } else {
             panic!("expected TicketResponse");
         }

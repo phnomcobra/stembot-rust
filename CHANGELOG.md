@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.1.0] - 2026-12-21
+
+### Added
+- `max_message_size` field on `NetworkMessagesRequest`, enforced by `filter_network_messages` — drops any polled message whose serialized JSON exceeds the configured byte size, responding with an error `TicketResponse` (swapped `src`/`dest`) when the dropped message was a `TicketRequest`.
+- `nonce` module — in-memory, thread-safe `check_nonce` replay cache that rejects reused AES nonces within a rolling 300-second window, sweeping expired entries lazily on each check.
+- `control_handler`/`mpi_handler` now reject replayed nonces via `check_nonce`, responding with HTTP 409, before parsing the decrypted request body.
+- Unit tests covering `max_message_size` filtering (`messaging.rs`, `models::network`) and `nonce`'s accept/reject/expiration/concurrency behavior, ported from stembot-python's v3.1.0 test additions.
+
 ## [3.0.2] - 2026-11-03
 
 ### Changed

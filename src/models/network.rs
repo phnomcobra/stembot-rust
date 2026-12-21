@@ -57,6 +57,7 @@ pub struct NetworkMessagesRequest {
     #[serde(default = "unix_now_opt")]
     pub timestamp: Option<f64>,
     pub limit: Option<u64>,
+    pub max_message_size: Option<u64>,
     pub network_whitelist: Option<Vec<String>>,
     pub control_whitelist: Option<Vec<String>>,
     pub objuuid: Option<String>,
@@ -320,7 +321,7 @@ mod tests {
 
     const MSGS_REQUEST_JSON: &str = concat!(
         r#"{"type":"messages_request","dest":null,"src":"a1","isrc":null,"timestamp":1000.0,"#,
-        r#""limit":null,"network_whitelist":null,"control_whitelist":null,"objuuid":null,"coluuid":null}"#
+        r#""limit":null,"max_message_size":null,"network_whitelist":null,"control_whitelist":null,"objuuid":null,"coluuid":null}"#
     );
 
     #[test]
@@ -329,6 +330,7 @@ mod tests {
             src: "a1".into(),
             timestamp: Some(1000.0),
             limit: None,
+            max_message_size: None,
             network_whitelist: None,
             control_whitelist: None,
             dest: None,
@@ -354,6 +356,7 @@ mod tests {
         let parsed: NetworkMessage = serde_json::from_str(json).unwrap();
         if let NetworkMessage::MessagesRequest(req) = parsed {
             assert!(req.limit.is_none());
+            assert!(req.max_message_size.is_none());
             assert!(req.network_whitelist.is_none());
             assert!(req.control_whitelist.is_none());
         } else {
@@ -367,6 +370,7 @@ mod tests {
             src: "a1".into(),
             timestamp: Some(1000.0),
             limit: Some(10),
+            max_message_size: None,
             network_whitelist: None,
             control_whitelist: None,
             dest: None,
@@ -380,11 +384,31 @@ mod tests {
     }
 
     #[test]
+    fn test_ser_network_messages_request_with_max_message_size() {
+        let msg = NetworkMessage::MessagesRequest(NetworkMessagesRequest {
+            src: "a1".into(),
+            timestamp: Some(1000.0),
+            limit: None,
+            max_message_size: Some(512),
+            network_whitelist: None,
+            control_whitelist: None,
+            dest: None,
+            isrc: None,
+            objuuid: None,
+            coluuid: None,
+        });
+        let json = serde_json::to_string(&msg).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["max_message_size"], 512);
+    }
+
+    #[test]
     fn test_ser_network_messages_request_with_network_whitelist() {
         let msg = NetworkMessage::MessagesRequest(NetworkMessagesRequest {
             src: "a1".into(),
             timestamp: Some(1000.0),
             limit: None,
+            max_message_size: None,
             network_whitelist: Some(vec!["ping".into(), "ticket_request".into()]),
             control_whitelist: None,
             dest: None,
@@ -407,6 +431,7 @@ mod tests {
             src: "a1".into(),
             timestamp: Some(1000.0),
             limit: None,
+            max_message_size: None,
             network_whitelist: None,
             control_whitelist: Some(vec!["sync_process".into(), "get_peers".into()]),
             dest: None,

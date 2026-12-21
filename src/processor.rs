@@ -12,6 +12,8 @@
 //! - The AES nonce and MAC tag are transmitted as hex strings in the
 //!   Nonce and Tag HTTP headers respectively.
 //! - The Key-UUID header specifies which key to use for decryption.
+//! - Each decrypted request's nonce is checked against [`crate::nonce`]'s
+//!   replay cache; a replayed nonce is rejected with HTTP 409.
 
 use actix_web::{web, HttpRequest, HttpResponse, Result as ActixResult};
 use serde_json::{json, Value};
@@ -32,6 +34,7 @@ use crate::models::network::{
     Acknowledgement, ExchangeKeys, NetworkMessage, NetworkMessagesRequest, NetworkMessagesResponse,
     NetworkTicket,
 };
+use crate::nonce::check_nonce;
 use crate::peering::{
     age_routes, create_peer, create_route_advertisement, delete_peer, delete_peers, get_peers,
     get_routes, process_route_advertisement, touch_peer,
@@ -46,7 +49,7 @@ use crate::ticketing::{
 ///
 /// Receives raw binary AES-256 EAX ciphertext bodies, decrypts using the
 /// hex-encoded Nonce and Tag headers, processes, and returns an encrypted
-/// response in the same format.
+/// response in the same format. Rejects a replayed Nonce with HTTP 409.
 ///
 /// Mirrors Python's `/control` endpoint.
 pub async fn control_handler(body: web::Bytes, request: HttpRequest) -> ActixResult<HttpResponse> {
@@ -64,6 +67,11 @@ pub async fn control_handler(body: web::Bytes, request: HttpRequest) -> ActixRes
     let ct = body.to_vec();
 
     let plaintext = decrypt(&key, &nonce, &tag, &ct).map_err(actix_web::error::ErrorBadRequest)?;
+
+    if !check_nonce(&nonce) {
+        log::warn!("rejected replayed nonce for key {keyuuid}");
+        return Ok(HttpResponse::Conflict().finish());
+    }
 
     let raw: Value =
         serde_json::from_slice(&plaintext).map_err(actix_web::error::ErrorBadRequest)?;
@@ -98,7 +106,7 @@ pub async fn control_handler(body: web::Bytes, request: HttpRequest) -> ActixRes
 ///
 /// Receives raw binary AES-256 EAX ciphertext bodies, decrypts using the
 /// hex-encoded Nonce and Tag headers, routes, and returns an encrypted
-/// response in the same format.
+/// response in the same format. Rejects a replayed Nonce with HTTP 409.
 ///
 /// Mirrors Python's `/mpi` endpoint.
 pub async fn mpi_handler(body: web::Bytes, request: HttpRequest) -> ActixResult<HttpResponse> {
@@ -116,6 +124,11 @@ pub async fn mpi_handler(body: web::Bytes, request: HttpRequest) -> ActixResult<
     let ct = body.to_vec();
 
     let plaintext = decrypt(&key, &nonce, &tag, &ct).map_err(actix_web::error::ErrorBadRequest)?;
+
+    if !check_nonce(&nonce) {
+        log::warn!("rejected replayed nonce for key {keyuuid}");
+        return Ok(HttpResponse::Conflict().finish());
+    }
 
     let mut message: NetworkMessage =
         serde_json::from_slice(&plaintext).map_err(actix_web::error::ErrorBadRequest)?;

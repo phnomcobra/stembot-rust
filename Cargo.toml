@@ -1,6 +1,6 @@
 [package]
 name = "stembot-rust"
-version = "3.0.2"
+version = "3.1.0"
 edition = "2024"
 
 [[bin]]
@@ -16,27 +16,27 @@ name = "agt-control"
 path = "src/bin/control.rs"
 
 [dependencies]
-actix-web = { version = "4.18.1", default-features = false, features = ["macros"] }
-chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
-clap = { version = "4.6.7", default-features = false, features = ["derive", "std", "help"] }
+actix-web = { version = "4.24.2", default-features = false, features = ["macros"] }
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+clap = { version = "4.6.10", default-features = false, features = ["derive", "std", "help"] }
 clokwerk = "0.4.0"
-env_logger = "0.11.11"
+env_logger = "0.11.13"
 log = "0.4.35"
 reqwest = { version = "0.13.5", default-features = false }
-serde = { version = "1.0.229", features = ["derive"] }
-tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "time"] }
-rand = "0.10.3"
+serde = { version = "1.0.230", features = ["derive"] }
+tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "time"] }
+rand = "0.10.5"
 sha256 = "1.6.0"
-sha2 = "0.11.1"
+sha2 = "0.11.3"
 pbkdf2 = "0.13.0"
-tracing-actix-web = "0.7.25"
-serde_json = "1.0.154"
-anyhow = "1.0.104"
-rusqlite = { version = "0.41.1", features = ["bundled"] }
-regex = "1.13.1"
-uuid = { version = "1.29.0", default-features = false, features = ["v4", "fast-rng", "std"] }
+tracing-actix-web = "0.7.26"
+serde_json = "1.0.157"
+anyhow = "1.0.105"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+regex = "1.13.2"
+uuid = { version = "1.29.3", default-features = false, features = ["v4", "fast-rng", "std"] }
 base64 = "0.23.1"
-flate2 = "1.1.10"
+flate2 = "1.1.11"
 md5 = "0.8.1"
 aes = "0.9.4"
 eax = "0.6.1"

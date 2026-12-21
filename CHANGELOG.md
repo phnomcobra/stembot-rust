@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.1.0] - 2026-12-21
+
+### Added
+- `max_message_size` field on `NetworkMessagesRequest`, enforced by `filter_network_messages` — drops any polled message whose serialized JSON exceeds the configured byte size, responding with an error `TicketResponse` (swapped `src`/`dest`) when the dropped message was a `TicketRequest`.
+- `nonce` module — in-memory, thread-safe `check_nonce` replay cache that rejects reused AES nonces within a rolling 300-second window, sweeping expired entries lazily on each check.
+- `control_handler`/`mpi_handler` now reject replayed nonces via `check_nonce`, responding with HTTP 409, before parsing the decrypted request body.
+- Unit tests covering `max_message_size` filtering (`messaging.rs`, `models::network`) and `nonce`'s accept/reject/expiration/concurrency behavior, ported from stembot-python's v3.1.0 test additions.
+
+### Changed
+- Upgraded non-breaking dependencies to their latest compatible releases: `actix-web` (4.18.1 → 4.24.2), `chrono` (0.4.45 → 0.4.46), `clap` (4.6.7 → 4.6.10), `env_logger` (0.11.11 → 0.11.13), `serde` (1.0.229 → 1.0.230), `tokio` (1.54.1 → 1.55.0), `rand` (0.10.3 → 0.10.5), `sha2` (0.11.1 → 0.11.3), `tracing-actix-web` (0.7.25 → 0.7.26), `serde_json` (1.0.154 → 1.0.157), `anyhow` (1.0.104 → 1.0.105), `regex` (1.13.1 → 1.13.2), `uuid` (1.29.0 → 1.29.3), and `flate2` (1.1.10 → 1.1.11). `Cargo.toml` version requirements are now pinned to these resolved versions rather than relying on `Cargo.lock` alone.
+- Upgraded breaking (pre-1.0, semver-incompatible) dependency `rusqlite` 0.41 → 0.44; verified unchanged behavior against existing `dao`/`collections` tests, as the crate's usage is limited to `Connection`, `OpenFlags`, `params`, and `Error::QueryReturnedNoRows`, none of which changed across this range.
+
 ## [3.0.2] - 2026-11-03
 
 ### Changed

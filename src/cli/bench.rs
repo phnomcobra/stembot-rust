@@ -1,57 +1,21 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use tokio::time::{sleep, Duration};
 
 use crate::{
     executor::agent::AgentClient,
-    models::control::{Benchmark, CheckTicket, CloseTicket, ControlForm, ControlFormTicket},
+    models::control::{Benchmark, ControlForm, ControlFormTicket},
 };
 
-use super::{format_bandwidth, format_bytes, KB, MB};
-
-/// Poll a `Benchmark` ticket for timing data only (no content read).
-async fn bench_poll_timing(
-    client: Arc<AgentClient>,
-    ticket: ControlFormTicket,
-    timeout_secs: u64,
-) -> CheckTicket {
-    let start = std::time::Instant::now();
-    let mut check = CheckTicket {
-        tckuuid: ticket.tckuuid.clone(),
-        create_time: Some(ticket.create_time),
-        ..Default::default()
-    };
-    while start.elapsed().as_secs() < timeout_secs && check.service_time.is_none() {
-        match client
-            .send_control_form(ControlForm::CheckTicket(check.clone()))
-            .await
-        {
-            Ok(ControlForm::CheckTicket(c)) => check = c,
-            Ok(_) => break,
-            Err(e) => {
-                eprintln!("poll error: {e}");
-                break;
-            }
-        }
-        if check.service_time.is_none() {
-            sleep(Duration::from_secs(1)).await;
-        }
-    }
-    let close = ControlForm::CloseTicket(CloseTicket {
-        tckuuid: ticket.tckuuid.clone(),
-        ..Default::default()
-    });
-    if let Err(e) = client.send_control_form(close).await {
-        eprintln!("close ticket error: {e}");
-    }
-    check
-}
+use super::{format_bandwidth, format_bytes, poll_ticket, KB, MB};
 
 /// Send and poll a batch of Benchmark tickets for one direction.
 ///
 /// `outbound = true`  → measures OUT throughput (client → agent, `outbound_size` set).
 /// `outbound = false` → measures IN  throughput (agent → client, `inbound_size` set).
+///
+/// Uses the shared [`poll_ticket`] helper so the final serviced `Benchmark` form
+/// (and any ticket-level or form-level error) is available for completion checks.
 async fn bench_run_direction(
     client: Arc<AgentClient>,
     agtuuid: String,
@@ -59,7 +23,7 @@ async fn bench_run_direction(
     concurrency: usize,
     timeout_secs: u64,
     outbound: bool,
-) -> Vec<CheckTicket> {
+) -> Vec<ControlFormTicket> {
     let tickets: Vec<ControlFormTicket> = (0..concurrency)
         .map(|_| {
             let form = if outbound {
@@ -100,16 +64,16 @@ async fn bench_run_direction(
     let mut join_set = tokio::task::JoinSet::new();
     for ticket in sent {
         let c = Arc::clone(&client);
-        join_set.spawn(async move { bench_poll_timing(c, ticket, timeout_secs).await });
+        join_set.spawn(async move { poll_ticket(c, ticket, timeout_secs).await });
     }
-    let mut checks: Vec<CheckTicket> = Vec::new();
+    let mut polled: Vec<ControlFormTicket> = Vec::new();
     while let Some(res) = join_set.join_next().await {
         match res {
-            Ok(c) => checks.push(c),
+            Ok(t) => polled.push(t),
             Err(e) => eprintln!("join error: {e}"),
         }
     }
-    checks
+    polled
 }
 
 async fn bench_run(
@@ -119,7 +83,7 @@ async fn bench_run(
     concurrency: usize,
     timeout_secs: u64,
 ) {
-    let out_checks = bench_run_direction(
+    let out_tickets = bench_run_direction(
         Arc::clone(&client),
         agtuuid.clone(),
         size,
@@ -128,7 +92,7 @@ async fn bench_run(
         true,
     )
     .await;
-    let in_checks = bench_run_direction(
+    let in_tickets = bench_run_direction(
         Arc::clone(&client),
         agtuuid,
         size,
@@ -138,12 +102,22 @@ async fn bench_run(
     )
     .await;
 
-    let calculate = |checks: &[CheckTicket]| {
-        let completed: Vec<&CheckTicket> =
-            checks.iter().filter(|c| c.service_time.is_some()).collect();
+    // A ticket only counts as completed if it was actually serviced (service_time
+    // set) with neither a ticket-level error (e.g. rejected for exceeding a max
+    // message size before being serviced) nor a form-level error (e.g. the
+    // destination agent serviced the ticket but the control form processing
+    // itself failed).
+    let calculate = |tickets: &[ControlFormTicket]| {
+        let completed: Vec<&ControlFormTicket> = tickets
+            .iter()
+            .filter(|t| {
+                let form_error = matches!(&t.form, ControlForm::Benchmark(f) if f.error.is_some());
+                t.service_time.is_some() && t.error.is_none() && !form_error
+            })
+            .collect();
         let elapsed = completed
             .iter()
-            .filter_map(|c| c.service_time.zip(c.create_time).map(|(s, ct)| s - ct))
+            .filter_map(|t| t.service_time.map(|s| s - t.create_time))
             .fold(0.0f64, f64::max);
         let ok = completed.len();
         let bw = if elapsed > 0.0 {
@@ -153,8 +127,8 @@ async fn bench_run(
         };
         (elapsed, ok, bw)
     };
-    let (out_elapsed, out_ok, out_bw) = calculate(&out_checks);
-    let (in_elapsed, in_ok, in_bw) = calculate(&in_checks);
+    let (out_elapsed, out_ok, out_bw) = calculate(&out_tickets);
+    let (in_elapsed, in_ok, in_bw) = calculate(&in_tickets);
     let elapsed_col = format!("{out_elapsed:.3}s / {in_elapsed:.3}s");
     let ok_col = format!("{out_ok}:{concurrency} / {in_ok}:{concurrency}");
     let bandwidth_col = format!("{} / {}", format_bandwidth(out_bw), format_bandwidth(in_bw));

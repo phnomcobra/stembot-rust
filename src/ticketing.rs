@@ -70,6 +70,7 @@ pub fn check_ticket(form: CheckTicket) -> Result<CheckTicket> {
     if let Some(ticket) = tickets.find(&[("tckuuid", form.tckuuid.as_str())])?.first() {
         form.create_time  = Some(ticket.object.create_time);
         form.service_time = ticket.object.service_time;
+        form.error        = ticket.object.error.clone();
     }
     Ok(form)
 }

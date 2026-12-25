@@ -279,7 +279,7 @@ impl KeyManager {
     /// Delete all key records whose expiration time has passed.
     pub fn delete_expired_keys(&self) -> Result<()> {
         for key in self.keys.find(&[])? {
-            if now() >= key.object.expire_time {
+            if now() >= key.object.expire_time || key.object.r#type == KeyType::Unknown {
                 key.destroy()?;
             }
         }

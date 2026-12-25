@@ -64,11 +64,11 @@ pub struct Config {
     pub peer_timeout_secs: u32,
     /// Seconds between peer refresh cycles (default: 30).
     pub peer_refresh_secs: u32,
-    /// Maximum weight value for routes in routing decisions (default: 600).
+    /// Maximum weight value for routes in routing decisions (default: 60).
     pub max_weight: u32,
-    /// Seconds before a ticket is considered expired (default: 600).
+    /// Seconds before a ticket is considered expired (default: 60).
     pub ticket_timeout_secs: u32,
-    /// Seconds before a pending message is discarded (default: 600).
+    /// Seconds before a pending message is discarded (default: 60).
     pub message_timeout_secs: u32,
 }
 
@@ -132,9 +132,9 @@ impl Config {
             log_level_api: kv_level!("log_level_api", "Info"),
             peer_timeout_secs: kv_u32!("peer_timeout_secs", 60u32),
             peer_refresh_secs: kv_u32!("peer_refresh_secs", 30u32),
-            max_weight: kv_u32!("max_weight", 600u32),
-            ticket_timeout_secs: kv_u32!("ticket_timeout_secs", 600u32),
-            message_timeout_secs: kv_u32!("message_timeout_secs", 600u32),
+            max_weight: kv_u32!("max_weight", 60u32),
+            ticket_timeout_secs: kv_u32!("ticket_timeout_secs", 60u32),
+            message_timeout_secs: kv_u32!("message_timeout_secs", 60u32),
         }
     }
 

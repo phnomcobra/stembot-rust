@@ -22,7 +22,7 @@ services:
         set -e
         agt-configure --load-env
         agt-configure --view
-        agt-control discover http://r2:8080/mpi --delay 10 &
+        agt-control discover http://r2:8080/mpi --delay 20 &
         agt-server 2>&1 | tee -a /log/agt-server.log
   r2:
     build: .
@@ -40,8 +40,8 @@ services:
         agt-configure --user-key-objuuid shared-user-key --user-key-passphrase password
         agt-configure --log-level-api error
         agt-configure --log-level-app info
-        agt-control discover http://r1:8080/mpi --delay 10 &
-        agt-control discover http://r3:8080/mpi --delay 10 &
+        agt-control discover http://r1:8080/mpi --delay 20 &
+        agt-control discover http://r3:8080/mpi --delay 20 &
         agt-server 2>&1 | tee -a /log/agt-server.log
 
   r3:
